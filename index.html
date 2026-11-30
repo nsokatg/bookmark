@@ -5,98 +5,247 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>My Bookmarks Viewer</title>
     <style>
-        /* 左右の余白を狭くして表示領域を広げる */
-        body { 
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; 
-            margin: 8px; 
-            background: #f9f9f9; 
-            color: #333; 
+        :root {
+            --bg-page: #f9f9f9;
+            --bg-card: #ffffff;
+            --text-main: #333333;
+            --text-heading: #111111;
+            --color-folder: #0066cc;
+            --color-link: #0056b3;
+            --hover-folder: #eeeeee;
+            --hover-link: #eef4ff;
         }
-        h1 { font-size: 1.3rem; color: #111; margin-left: 8px; }
-        ul { list-style-type: none; padding-left: 15px; margin: 4px 0; }
-        .folder { cursor: pointer; font-weight: bold; color: #0066cc; margin: 6px 0; padding: 4px; border-radius: 4px; }
-        .folder:hover { background: #eee; }
-        .folder::before { content: "📁 "; }
-        .folder.open::before { content: "📂 "; }
-        .item { margin: 4px 0; }
-        .item a { 
-            text-decoration: none; 
-            color: #0056b3; 
-            display: inline-block; 
-            padding: 2px 4px; 
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 8px;
+            background: var(--bg-page);
+            color: var(--text-main);
         }
-        .item a:hover { text-decoration: underline; background: #eef4ff; border-radius: 3px; }
-        .nested { display: none; }
-        .nested.active { display: block; }
-        #bookmark-container { 
-            background: #fff; 
-            padding: 12px; /* コンテナの内側余白を調整 */
-            border-radius: 8px; 
-            box-shadow: 0 2px 5px rgba(0,0,0,0.05); 
+
+        h1 {
+            font-size: 1.3rem;
+            color: var(--text-heading);
+            margin: 0 0 10px 8px;
+        }
+
+        #bookmark-container {
+            background: var(--bg-card);
+            padding: 12px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+        }
+
+        .status-message {
+            margin: 0;
+            color: var(--text-main);
+        }
+
+        .status-error {
+            color: #b00020;
+        }
+
+        ul {
+            list-style-type: none;
+            padding-left: 15px;
+            margin: 4px 0;
+        }
+
+        #bookmark-container > ul {
+            padding-left: 0;
+        }
+
+        .item {
+            margin: 4px 0;
+        }
+
+        .folder {
+            appearance: none;
+            -webkit-appearance: none;
+            background: transparent;
+            border: none;
+            font: inherit;
+            cursor: pointer;
+            font-weight: bold;
+            color: var(--color-folder);
+            margin: 6px 0;
+            padding: 4px;
+            border-radius: 4px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            text-align: left;
+        }
+
+        .folder:hover,
+        .folder:focus-visible {
+            background: var(--hover-folder);
+            outline: none;
+        }
+
+        .folder::before {
+            content: "📁";
+        }
+
+        .folder[aria-expanded="true"]::before {
+            content: "📂";
+        }
+
+        .nested {
+            display: none;
+        }
+
+        .nested.active {
+            display: block;
+        }
+
+        .item a {
+            text-decoration: none;
+            color: var(--color-link);
+            display: inline-block;
+            padding: 2px 4px;
+            border-radius: 3px;
+            word-break: break-word;
+        }
+
+        .item a:hover,
+        .item a:focus-visible {
+            text-decoration: underline;
+            background: var(--hover-link);
         }
     </style>
-
     <link rel="apple-touch-icon" href="/bookmark/bookmark.png">
-    
 </head>
 <body>
     <h1>My Bookmarks</h1>
-    <div id="bookmark-container">読み込み中...</div>
+    <div id="bookmark-container" aria-live="polite">
+        <p class="status-message">読み込み中...</p>
+    </div>
 
     <script>
-        fetch('Bookmarks.json')
-            .then(response => response.json())
-            .then(data => {
-                const container = document.getElementById('bookmark-container');
-                container.innerHTML = '';
-                
-                // ブックマークバーのデータを取得
-                const bookmarkBar = data.roots.bookmark_bar.children;
-                const ul = createTree(bookmarkBar);
-                container.appendChild(ul);
-            })
-            .catch(err => {
-                document.getElementById('bookmark-container').innerText = 'ブックマークの読み込みに失敗しました。';
-                console.error(err);
+        const CONFIG = {
+            dataUrl: 'Bookmarks.json',
+            containerId: 'bookmark-container',
+            allowedProtocols: new Set(['http:', 'https:'])
+        };
+
+        function isSafeUrl(rawUrl) {
+            if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+                return false;
+            }
+            try {
+                const parsed = new URL(rawUrl, window.location.origin);
+                return CONFIG.allowedProtocols.has(parsed.protocol);
+            } catch {
+                return false;
+            }
+        }
+
+        function createUrlElement(item) {
+            const a = document.createElement('a');
+            a.textContent = item.name || item.url || '(名称未設定)';
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+
+            if (isSafeUrl(item.url)) {
+                a.href = item.url;
+            } else {
+                a.removeAttribute('href');
+                a.setAttribute('aria-disabled', 'true');
+                a.title = '無効または許可されていないURLスキームです';
+            }
+            return a;
+        }
+
+        function createFolderElements(item) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'folder';
+            button.textContent = item.name || '(名称未設定フォルダ)';
+            button.setAttribute('aria-expanded', 'false');
+
+            const childUl = createTree(item.children);
+            childUl.className = 'nested';
+
+            button.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const isExpanded = button.getAttribute('aria-expanded') === 'true';
+                const nextExpanded = !isExpanded;
+                button.setAttribute('aria-expanded', String(nextExpanded));
+                childUl.classList.toggle('active', nextExpanded);
             });
+
+            return { button, childUl };
+        }
 
         function createTree(items) {
             const ul = document.createElement('ul');
-            if (!items) return ul;
+            if (!Array.isArray(items) || items.length === 0) {
+                return ul;
+            }
 
-            items.forEach(item => {
+            const fragment = document.createDocumentFragment();
+
+            for (const item of items) {
+                if (!item || typeof item !== 'object') {
+                    continue;
+                }
+
                 const li = document.createElement('li');
                 li.className = 'item';
-                
+
                 if (item.type === 'folder') {
-                    const div = document.createElement('div');
-                    div.className = 'folder';
-                    div.innerText = item.name;
-                    
-                    const childUl = createTree(item.children);
-                    childUl.className = 'nested';
-                    
-                    // フォルダをクリックしたら開閉する処理
-                    div.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        div.classList.toggle('open');
-                        childUl.classList.toggle('active');
-                    });
-                    
-                    li.appendChild(div);
+                    const { button, childUl } = createFolderElements(item);
+                    li.appendChild(button);
                     li.appendChild(childUl);
+                    fragment.appendChild(li);
                 } else if (item.type === 'url') {
-                    const a = document.createElement('a');
-                    a.href = item.url;
-                    a.innerText = item.name;
-                    a.target = '_blank';
-                    a.rel = 'noopener noreferrer';
-                    li.appendChild(a);
+                    li.appendChild(createUrlElement(item));
+                    fragment.appendChild(li);
                 }
-                ul.appendChild(li);
-            });
+            }
+
+            ul.appendChild(fragment);
             return ul;
         }
+
+        function renderError(container, message) {
+            container.innerHTML = '';
+            const p = document.createElement('p');
+            p.className = 'status-message status-error';
+            p.textContent = message;
+            container.appendChild(p);
+        }
+
+        async function loadBookmarks() {
+            const container = document.getElementById(CONFIG.containerId);
+            if (!container) {
+                return;
+            }
+
+            try {
+                const response = await fetch(CONFIG.dataUrl, { cache: 'no-store' });
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                const children = data?.roots?.bookmark_bar?.children;
+
+                if (!Array.isArray(children)) {
+                    throw new Error('ブックマーク配列（roots.bookmark_bar.children）が見つかりません。');
+                }
+
+                const tree = createTree(children);
+                container.innerHTML = '';
+                container.appendChild(tree);
+            } catch (error) {
+                renderError(container, 'ブックマークの読み込みに失敗しました。');
+                console.error('Bookmark load error:', error);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', loadBookmarks);
     </script>
 </body>
 </html>
